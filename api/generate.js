@@ -16,7 +16,6 @@ async function runOne(modelKey, prompt, ratio, acct, token) {
   const input = { prompt };
   if (modelKey === 'flux') {
     input.steps = 4;
-    input.seed = Math.floor(Math.random() * 1e9);
   } else {
     const [width, height] = SIZES[ratio];
     input.width = width;
