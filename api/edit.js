@@ -4,7 +4,6 @@ const MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 async function editOne(prompt, buf, mime, acct, token) {
   const form = new FormData();
   form.append('prompt', prompt);
-  form.append('seed', String(Math.floor(Math.random() * 1e9)));
   form.append('input_image_0', new Blob([buf], { type: mime }), 'input.jpg');
 
   const r = await fetch(
