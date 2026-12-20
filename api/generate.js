@@ -1,6 +1,8 @@
-const BASE = 'https://gen.pollinations.ai/image';
-
-const MODELS = ['flux', 'turbo'];
+// Generate gambar via Cloudflare Workers AI (jatah gratis harian, tanpa kartu kredit)
+const MODELS = {
+  flux: { id: '@cf/black-forest-labs/flux-1-schnell', sizes: false },
+  sdxl: { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', sizes: true },
+};
 const SIZES = {
   '1:1': [1024, 1024],
   '3:4': [768, 1024],
@@ -9,54 +11,64 @@ const SIZES = {
   '16:9': [1024, 576],
 };
 
-async function generateOne(prompt, model, ratio, key) {
-  const [width, height] = SIZES[ratio];
-  const seed = Math.floor(Math.random() * 1e9);
-  const url =
-    `${BASE}/${encodeURIComponent(prompt)}` +
-    `?model=${model}&width=${width}&height=${height}&seed=${seed}&nologo=true`;
-
-  const headers = {};
-  if (key) headers.Authorization = `Bearer ${key}`;
-
-  const r = await fetch(url, { headers });
-  const mime = r.headers.get('content-type') || '';
-  if (!r.ok || !mime.startsWith('image/')) {
-    let msg = `Gagal (${r.status})`;
-    try {
-      const t = await r.text();
-      const j = JSON.parse(t);
-      msg = j?.error?.message || j?.message || j?.error || msg;
-    } catch {}
-    if (r.status === 401 || r.status === 403) {
-      msg = 'API key diperlukan/ditolak. Daftar gratis di enter.pollinations.ai lalu set POLLINATIONS_API_KEY.';
-    }
-    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+async function runOne(modelKey, prompt, ratio, acct, token) {
+  const m = MODELS[modelKey];
+  const input = { prompt };
+  if (modelKey === 'flux') {
+    input.steps = 4;
+    input.seed = Math.floor(Math.random() * 1e9);
+  } else {
+    const [width, height] = SIZES[ratio];
+    input.width = width;
+    input.height = height;
   }
-  const buf = Buffer.from(await r.arrayBuffer());
-  return { mime: mime.split(';')[0], data: buf.toString('base64') };
+
+  const r = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${acct}/ai/run/${m.id}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+
+  const ct = r.headers.get('content-type') || '';
+  if (r.ok && ct.startsWith('image/')) {
+    const buf = Buffer.from(await r.arrayBuffer());
+    return { mime: ct.split(';')[0], data: buf.toString('base64') };
+  }
+
+  let j = {};
+  try { j = await r.json(); } catch {}
+  if (r.ok && j?.result?.image) return { mime: 'image/jpeg', data: j.result.image };
+
+  const msg = j?.errors?.[0]?.message || `Gagal (${r.status})`;
+  throw new Error(msg);
 }
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  // Key opsional: tanpa key tetap dicoba, dengan key limit biasanya lebih longgar
-  const key = process.env.POLLINATIONS_API_KEY || '';
+  const acct = process.env.CF_ACCOUNT_ID;
+  const token = process.env.CF_API_TOKEN;
+  if (!acct || !token) {
+    return res.status(500).json({ error: 'CF_ACCOUNT_ID / CF_API_TOKEN belum diset di environment' });
+  }
 
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
   const prompt = String(body?.prompt || '').trim();
-  const model = MODELS.includes(body?.model) ? body.model : 'flux';
+  const model = MODELS[body?.model] ? body.model : 'flux';
   const ratio = SIZES[body?.ratio] ? body.ratio : '1:1';
   const count = Math.min(Math.max(parseInt(body?.count) || 1, 1), 4);
 
   if (!prompt) return res.status(400).json({ error: 'Prompt kosong' });
-  if (prompt.length > 1500) return res.status(400).json({ error: 'Prompt terlalu panjang (maks 1500 karakter)' });
+  if (prompt.length > 2000) return res.status(400).json({ error: 'Prompt terlalu panjang (maks 2000 karakter)' });
 
   const results = await Promise.allSettled(
-    Array.from({ length: count }, () => generateOne(prompt, model, ratio, key))
+    Array.from({ length: count }, () => runOne(model, prompt, ratio, acct, token))
   );
   const images = results.filter((x) => x.status === 'fulfilled').map((x) => x.value);
   if (!images.length) {
