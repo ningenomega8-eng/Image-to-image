@@ -45,8 +45,8 @@
       <div>
         <label for="model">Model</label>
         <select id="model">
-          <option value="flux">Flux (kualitas)</option>
-          <option value="turbo">Turbo (cepat)</option>
+          <option value="flux">Flux Schnell (kualitas, selalu 1:1)</option>
+          <option value="sdxl">SDXL (bisa atur rasio)</option>
         </select>
       </div>
       <div>
@@ -101,7 +101,7 @@ $('file').onchange = (e) => {
   if (!f) return;
   const img = new Image();
   img.onload = () => {
-    const max = 1280;
+    const max = 496; // batas model edit: gambar input harus di bawah 512x512
     const s = Math.min(1, max / Math.max(img.width, img.height));
     const c = document.createElement('canvas');
     c.width = Math.round(img.width * s);
