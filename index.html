@@ -220,6 +220,45 @@ $('see').onclick = () => {
   runSee(srcFull);
 };
 
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => fail(new Error('Gagal memuat library ZIP'));
+    document.head.appendChild(s);
+  });
+}
+
+async function zipLayers(list, btn) {
+  const old = btn.textContent;
+  btn.disabled = true;
+  try {
+    if (!window.JSZip) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const zip = new window.JSZip();
+    for (let i = 0; i < list.length; i++) {
+      btn.textContent = `Mengambil layer ${i + 1}/${list.length}...`;
+      const r = await fetch('/api/layer?u=' + encodeURIComponent(list[i].url));
+      if (!r.ok) throw new Error('Gagal mengambil layer ' + (i + 1));
+      const name = String(list[i].caption || 'layer').replace(/[^a-zA-Z0-9_-]/g, '_');
+      zip.file(String(i + 1).padStart(2, '0') + '_' + name + '.png', await r.blob());
+    }
+    btn.textContent = 'Menyusun ZIP...';
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'layers.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (e) {
+    showErr(e.message || String(e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
 async function runSee(dataUrl) {
   $('err').style.display = 'none';
   const st = $('seest');
@@ -242,6 +281,7 @@ async function runSee(dataUrl) {
     st.textContent = `Selesai: ${j.layers.length} layer.`;
     let html = '';
     if (j.psd) html += `<a class="go" href="${esc(j.psd)}" target="_blank" rel="noopener">Unduh PSD (semua layer)</a>`;
+    html += '<button class="sec" id="zipbtn" type="button" style="margin-top:10px">Unduh semua layer sebagai PNG (ZIP)</button>';
     html += '<div class="grid sm" style="margin-top:12px">';
     j.layers.forEach((l) => {
       html += `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="img chk" style="display:block"><span class="cap">${esc(l.caption)}</span><img src="${esc(l.url)}" alt="${esc(l.caption)}"></a>`;
@@ -253,6 +293,8 @@ async function runSee(dataUrl) {
     </div>
     <div class="hint">Unduh PSD, lalu masukkan ke salah satu tool di atas untuk digerakkan.</div>`;
     layers.innerHTML = html;
+    const zb = $('zipbtn');
+    if (zb) zb.onclick = () => zipLayers(j.layers, zb);
   } catch (e) {
     st.textContent = '';
     let msg = e.message || String(e);
