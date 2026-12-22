@@ -1,6 +1,7 @@
 {
   "functions": {
     "api/generate.js": { "maxDuration": 60 },
-    "api/edit.js": { "maxDuration": 60 }
+    "api/edit.js": { "maxDuration": 60 },
+    "api/split.js": { "maxDuration": 300 }
   }
 }
